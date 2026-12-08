@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="plum-bg" x1="20" y1="16" x2="236" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#252029"/>
+      <stop offset="100%" stop-color="#17141b"/>
+    </linearGradient>
+    <linearGradient id="mint-arc" x1="56" y1="48" x2="200" y2="208" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a8dcc5"/>
+      <stop offset="55%" stop-color="#a8d8e8"/>
+      <stop offset="100%" stop-color="#b9a7e8"/>
+    </linearGradient>
+    <linearGradient id="sakura-wing" x1="88" y1="68" x2="188" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f2a7c3"/>
+      <stop offset="100%" stop-color="#b9a7e8"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#plum-bg)" stroke="#2e2833" stroke-width="6"/>
+  <circle cx="128" cy="128" r="76" stroke="url(#mint-arc)" stroke-width="8" stroke-opacity="0.35"/>
+  <path d="M88 188C84 134 106 82 178 58C154 94 148 118 148 144C126 144 106 160 88 188Z" fill="url(#mint-arc)"/>
+  <path d="M104 128C128 110 156 104 184 108C164 130 140 138 116 140L104 128Z" fill="url(#sakura-wing)"/>
+  <circle cx="176" cy="60" r="7" fill="#f5d6a5"/>
+</svg>
