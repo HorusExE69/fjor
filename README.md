@@ -10,7 +10,7 @@ L'interface est dessinée avec **gpui** (`gpui-kit = "=0.11.0"`, `gpui-fast`) et
   - `feather` : une seule barre fine en haut avec les onglets (`normal`, `compact` ou `collapsed`), palette unifiée (`Ctrl+L` / `Ctrl+P` / `Ctrl+Shift+P`).
   - `classic` : barre d'onglets fine + barre d'adresse et de navigation toujours visible.
 - **Extensions Lua (`extensions/*.lua`)** : moteur Lua 5.4 rechargé à chaud (`--check`, `--dump-api`), avec **Bonjourr** (nouvel onglet épuré) et **Zen Transparent** activés par défaut.
-- **Transparence & thème WebView** : modes `opaque`, `transparent`, `acrylic`, `frosted` et `mica` (`[ui] backdrop`), thèmes `Dark`, `Light` et `Verdant` (suite Feather) synchronisés jusque dans les pages web.
+- **Transparence & thème WebView** : modes `opaque`, `transparent`, `acrylic`, `frosted` et `mica` (`[ui] backdrop`), thèmes `Dark`, `Light` et `Verdant` synchronisés jusque dans les pages web. Les thèmes ont le format de ceux de Feather (un thème de Feather marche dans Fjor) et l'interface reprend l'apparence de Feather (barre de titre, onglets, barre d'état, icône).
 - **OpSec, Recherche & Réseau** : bloqueur de publicités et de traqueurs, mode incognito WebView, HTTPS uniquement, suppression des paramètres de suivi, blocage WebRTC, anti-empreinte, proxy HTTP/SOCKS5/Tor, DNS chiffré (DoH) et détection VPN.
 - **Multi-langue (`fr`, `en`, `es`, `de`)**, **curseur clignotant**, **découpage en panneaux** (`Ctrl+\`), **reprise de session** et **instance unique**.
 

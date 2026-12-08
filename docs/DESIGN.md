@@ -41,8 +41,19 @@ Un navigateur web pour l'usage quotidien, dans l'esprit de Feather, avec trois p
   - `[ui] backdrop` accepte `"opaque"`, `"transparent"`, `"acrylic"`, `"frosted"` et `"mica"` (mappés vers `WindowBackgroundAppearance` + surfaces GPUI alpha via `surface_bg` et `backdrop_opacity`).
   - `[ui] theme_webview = true` injecte les variables CSS `--fjor-*`, `color-scheme`, barres de défilement, curseur et sélection dans les WebViews ; le thème `Verdant` est aligné sur la palette prune/menthe/sakura/lavande exacte de Feather (`#1b1720`, `#a8dcc5`, `#f2a7c3`).
 - **Icônes Lucide, curseur clignotant et correction du carré transparent en haut à gauche :**
-  - `src/assets.rs` reprend le motif `icon_assets!` de Feather pour n'embarquer que les 28 icônes Lucide SVG utilisées par Fjor (sans les 7 Mo du catalogue complet) ainsi que le logo couleur Feather/Verdant (`assets/fjor.svg` + `assets/fjor-256.png`).
+  - `src/assets.rs` reprend le motif `icon_assets!` de Feather pour n'embarquer que les icônes Lucide SVG utilisées par Fjor (sans les 7 Mo du catalogue complet) ainsi que le logo couleur Feather/Verdant (`assets/fjor.svg` + `assets/fjor-256.png`).
   - `[ui] cursor_blink = true` anime le curseur des palettes et de la barre de recherche ; `.with_visible(false)` à la construction de la WebView empêche GTK/X11 d'afficher un carré non positionné à `(0, 0)` avant le premier `prepaint()` GPUI.
+
+### Décision du 8 décembre 2026 : l'apparence de Feather
+
+Fjor prend la direction artistique de Feather, pour que les deux outils de la suite se reconnaissent :
+
+- **Thèmes :** le format de Feather (celui de gpui-kit, `ThemeConfig`, en TOML) et le fichier Verdant de Feather tel quel (`assets/themes/verdant.toml`, un test vérifie que c'est lui). Le thème est appliqué à gpui-kit (`Theme::change`), donc les champs, boutons et menus suivent ; les couleurs propres à Fjor (`ThemePalette`) sont lues dans ce thème au lieu d'être écrites en dur. `Dark` et `Light` sont les thèmes sombre et clair de gpui-kit, comme `dark` et `light` dans Feather. Un thème de Feather marche dans Fjor et inversement. La copie `themes/verdant.toml` écrite par les versions précédentes (l'ancien format à 15 couleurs) est remplacée si elle n'a pas été modifiée.
+- **Icône :** la plume de Feather, en bleu ciel Verdant (`#a8d8e8`) au lieu de menthe.
+- **Cadre :** la barre de titre de Feather (le `TitleBar` de gpui-kit : nom de la page en petit et en gris, boutons de fenêtre) dans toutes les dispositions quand Fjor dessine son cadre ; les boutons de fenêtre maison de la barre latérale et de la barre d'onglets sont retirés.
+- **Barre d'onglets** (`feather`, `classic`) : 32 px, onglets carrés de toute la hauteur séparés par un trait, comme les onglets de Feather.
+- **Barre latérale :** comme un panneau de Feather : fond de la fenêtre, bandeau de 32 px avec l'onglet « Onglets » et les boutons de navigation ; l'onglet actif est dessiné comme le fichier ouvert dans l'explorateur de Feather (fond clair, contour et barre à gauche dans la couleur principale du thème).
+- **Barre d'état :** 22 px, toujours là comme celle de Feather (lien survolé, erreur, chargement, preset) ; comme sa hauteur ne change jamais, elle ne redimensionne pas la page.
 
 ### Décision d'architecture du 2 décembre 2026 : séparation en deux processus (`fjor` + `fjor-renderer`)
 

@@ -743,7 +743,10 @@ impl BrowserState {
     pub fn overlay_split_at_cursor(&self) -> (&str, &str) {
         let clamped = self.overlay_cursor.min(self.overlay_char_len());
         let byte_idx = self.overlay_byte_at_char(clamped);
-        (&self.overlay_input[..byte_idx], &self.overlay_input[byte_idx..])
+        (
+            &self.overlay_input[..byte_idx],
+            &self.overlay_input[byte_idx..],
+        )
     }
 
     /// Highlights all text in the active overlay input and moves the cursor to the end.
@@ -848,7 +851,10 @@ impl BrowserState {
             self.overlay_cursor = 0;
             self.overlay_select_all = false;
         } else {
-            self.overlay_cursor = self.overlay_cursor.min(self.overlay_char_len()).saturating_sub(1);
+            self.overlay_cursor = self
+                .overlay_cursor
+                .min(self.overlay_char_len())
+                .saturating_sub(1);
         }
     }
 

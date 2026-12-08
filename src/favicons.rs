@@ -112,7 +112,7 @@ pub fn decode_favicon_bytes(bytes: &[u8]) -> Option<Arc<RenderImage>> {
         .resize_exact(FAVICON_SIZE, FAVICON_SIZE, FilterType::Triangle)
         .to_rgba8();
     let mut bgra = resized.into_raw();
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     let buffer = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(FAVICON_SIZE, FAVICON_SIZE, bgra)?;

@@ -4,7 +4,6 @@
 //! are the single source of truth. UI edits write back through `toml_edit` so user
 //! comments and formatting are never lost.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -497,7 +496,8 @@ impl AppDirs {
         }
 
         let verdant_path = self.config.join("themes").join("verdant.toml");
-        if !verdant_path.exists() {
+        let outdated = fs::read_to_string(&verdant_path).is_ok_and(|t| t == OLD_VERDANT_THEME_TOML);
+        if !verdant_path.exists() || outdated {
             fs::write(&verdant_path, VERDANT_THEME_TOML)
                 .map_err(|err| format!("impossible d'écrire themes/verdant.toml : {err}"))?;
         }
@@ -622,8 +622,13 @@ pub const DEFAULT_KEYMAP_TOML: &str = r#"# Raccourcis de Fjor — "mod" vaut Cmd
 [bindings]
 "#;
 
-/// Bundled Verdant theme matching Feather's exact palette (`[colors]`).
-pub const VERDANT_THEME_TOML: &str = r##"# Verdant (Feather suite — sakura, mint, lavender, peach on deep plum)
+/// Verdant, the Feather suite's theme: the very file Feather ships, in
+/// gpui-kit's theme format (so a Feather theme works in Fjor, and back).
+pub const VERDANT_THEME_TOML: &str = include_str!("../assets/themes/verdant.toml");
+
+/// The Verdant copy earlier versions wrote into `themes/`, in Fjor's former
+/// 15-color format: left untouched, it is replaced by the current one.
+const OLD_VERDANT_THEME_TOML: &str = r##"# Verdant (Feather suite — sakura, mint, lavender, peach on deep plum)
 name = "Verdant"
 mode = "dark"
 
@@ -641,7 +646,7 @@ status_bar = "#17141b"
 danger = "#e58aa8"
 warning = "#f5d6a5"
 info = "#a8d8e8"
-"##;
+""##;
 
 /// Resolved UI color tokens — never hard-coded in views.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -657,6 +662,10 @@ pub struct ThemePalette {
     pub tab_bar: u32,
     pub tab_active: u32,
     pub status_bar: u32,
+    /// A list's active row (Feather's open file in the explorer).
+    pub list_active: u32,
+    /// A list row under the mouse.
+    pub list_hover: u32,
     pub danger: u32,
     pub warning: u32,
     pub info: u32,
@@ -677,13 +686,17 @@ impl ThemePalette {
             tab_bar: 0x131519,
             tab_active: 0x262a33,
             status_bar: 0x131519,
+            list_active: 0x262a33,
+            list_hover: 0x21242b,
             danger: 0xe06c75,
             warning: 0xe5c07b,
             info: 0x61afef,
         }
     }
 
-    /// Sober built-in light theme.
+    /// Sober built-in light theme (the chrome reads gpui-kit's theme; kept
+    /// for tests of the page CSS).
+    #[cfg(test)]
     pub fn light() -> Self {
         Self {
             is_dark: false,
@@ -697,141 +710,136 @@ impl ThemePalette {
             tab_bar: 0xedf0f5,
             tab_active: 0xffffff,
             status_bar: 0xedf0f5,
+            list_active: 0xffffff,
+            list_hover: 0xeaeef3,
             danger: 0xc93b47,
             warning: 0xb07219,
             info: 0x2b6cb0,
         }
     }
 
-    /// Loads a theme by name (`Dark`, `Light`, `Verdant`, or `themes/<name>.toml`).
-    /// Returns `(palette, optional_french_warning)` and falls back to Dark on unknown names.
-    pub fn load(name: &str, config_dir: &Path) -> (Self, Option<String>) {
-        // Check user themes directory first so a user copy of `verdant.toml` overrides the builtin.
-        let themes_dir = config_dir.join("themes");
-        let candidate_lower = themes_dir.join(format!("{}.toml", name.to_ascii_lowercase()));
-        let candidate_exact = themes_dir.join(format!("{name}.toml"));
-        let theme_file = if candidate_exact.exists() {
-            Some(candidate_exact)
-        } else if candidate_lower.exists() {
-            Some(candidate_lower)
-        } else {
-            None
+    /// The chrome's colors, read from gpui-kit's active theme: Fjor and the
+    /// gpui-kit widgets it uses (inputs, buttons, menus) then share the very
+    /// same colors, as in Feather.
+    pub fn from_theme(theme: &gpui_kit::component::Theme) -> Self {
+        let hex = |color: gpui_kit::Hsla| {
+            let c = gpui_kit::Rgba::from(color);
+            let channel = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+            (channel(c.r) << 16) | (channel(c.g) << 8) | channel(c.b)
         };
-
-        if let Some(path) = theme_file {
-            match fs::read_to_string(&path) {
-                Ok(raw) => match parse_theme_toml(&raw) {
-                    Ok(palette) => return (palette, None),
-                    Err(err) => {
-                        return (
-                            Self::dark(),
-                            Some(format!("thème « {name} » invalide : {err}")),
-                        );
-                    }
-                },
-                Err(err) => {
-                    return (
-                        Self::dark(),
-                        Some(format!("impossible de lire le thème « {name} » : {err}")),
-                    );
-                }
-            }
+        Self {
+            is_dark: theme.mode.is_dark(),
+            background: hex(theme.background),
+            foreground: hex(theme.foreground),
+            muted: hex(theme.muted),
+            muted_foreground: hex(theme.muted_foreground),
+            border: hex(theme.border),
+            accent: hex(theme.primary),
+            accent_foreground: hex(theme.primary_foreground),
+            tab_bar: hex(theme.tab_bar),
+            tab_active: hex(theme.tab_active),
+            // Like Feather's status bar, which paints no background of its own.
+            status_bar: hex(theme.background),
+            list_active: hex(theme.list_active),
+            list_hover: hex(theme.list_hover),
+            danger: hex(theme.danger),
+            warning: hex(theme.warning),
+            info: hex(theme.info),
         }
+    }
+}
 
-        match name.to_ascii_lowercase().as_str() {
-            "dark" | "sombre" => (Self::dark(), None),
-            "light" | "clair" => (Self::light(), None),
-            "verdant" => (
-                parse_theme_toml(VERDANT_THEME_TOML).unwrap_or_else(|_| Self::dark()),
+/// A theme chosen by name: gpui-kit's own dark or light theme (Feather's
+/// `dark` and `light`), or a theme file (`themes/<name>.toml`, then the
+/// bundled Verdant). The warning, in French, says why the dark theme is used
+/// instead.
+pub fn resolve_theme(
+    name: &str,
+    config_dir: &Path,
+) -> (Option<gpui_kit::component::ThemeConfig>, Option<String>) {
+    match name.to_ascii_lowercase().as_str() {
+        "dark" | "sombre" | "light" | "clair" => return (None, None),
+        _ => {}
+    }
+    // A user copy (themes/verdant.toml included) wins over the bundled one.
+    let themes_dir = config_dir.join("themes");
+    let file = [
+        themes_dir.join(format!("{name}.toml")),
+        themes_dir.join(format!("{}.toml", name.to_ascii_lowercase())),
+    ]
+    .into_iter()
+    .find(|p| p.exists());
+    if let Some(path) = file {
+        return match fs::read_to_string(&path) {
+            Ok(raw) => match parse_theme_toml(&raw) {
+                Ok(theme) => (Some(theme), None),
+                Err(err) => (None, Some(format!("thème « {name} » invalide : {err}"))),
+            },
+            Err(err) => (
                 None,
+                Some(format!("impossible de lire le thème « {name} » : {err}")),
             ),
-            _ => (
-                Self::dark(),
-                Some(format!("thème inconnu « {name} », retour au thème sombre")),
-            ),
-        }
+        };
     }
+    if name.eq_ignore_ascii_case("verdant") {
+        return (parse_theme_toml(VERDANT_THEME_TOML).ok(), None);
+    }
+    (
+        None,
+        Some(format!("thème inconnu « {name} », retour au thème sombre")),
+    )
 }
 
-#[derive(Deserialize)]
-struct RawThemeFile {
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    colors: BTreeMap<String, String>,
-}
-
-/// Parses a Feather-compatible `themes/*.toml` file into a [`ThemePalette`].
-pub fn parse_theme_toml(raw: &str) -> Result<ThemePalette, String> {
-    let parsed: RawThemeFile =
-        toml::from_str(raw).map_err(|err| format_toml_error("thème", err))?;
-    let is_dark = parsed
-        .mode
-        .as_deref()
-        .map(|mode| !mode.eq_ignore_ascii_case("light"))
-        .unwrap_or(true);
-    let mut palette = if is_dark {
-        ThemePalette::dark()
-    } else {
-        ThemePalette::light()
+/// Applies the theme `name` to gpui-kit (the whole interface follows it) and
+/// returns the chrome's colors, with a warning when it fell back to dark.
+pub fn apply_theme(
+    name: &str,
+    config_dir: &Path,
+    cx: &mut gpui_kit::App,
+) -> (ThemePalette, Option<String>) {
+    use gpui_kit::component::{Theme, ThemeMode, ThemeRegistry};
+    let (custom, warning) = resolve_theme(name, config_dir);
+    let (default_dark, default_light) = {
+        let registry = ThemeRegistry::global(cx);
+        (
+            registry.default_dark_theme().clone(),
+            registry.default_light_theme().clone(),
+        )
     };
-
-    let apply = |slot: &mut u32, keys: &[&str]| {
-        for key in keys {
-            if let Some(hex) = parsed.colors.get(*key)
-                && let Some(rgb) = parse_hex_rgb(hex)
-            {
-                *slot = rgb;
-                break;
+    let mode = {
+        let theme = Theme::global_mut(cx);
+        // Back to the defaults, then the chosen theme on top.
+        theme.dark_theme = default_dark;
+        theme.light_theme = default_light;
+        match custom {
+            Some(config) => {
+                let mode = config.mode;
+                if mode.is_dark() {
+                    theme.dark_theme = std::rc::Rc::new(config);
+                } else {
+                    theme.light_theme = std::rc::Rc::new(config);
+                }
+                mode
             }
+            None if matches!(name.to_ascii_lowercase().as_str(), "light" | "clair") => {
+                ThemeMode::Light
+            }
+            None => ThemeMode::Dark,
         }
     };
-
-    apply(&mut palette.background, &["background"]);
-    apply(&mut palette.foreground, &["foreground"]);
-    apply(&mut palette.muted, &["muted", "muted.background"]);
-    apply(
-        &mut palette.muted_foreground,
-        &["muted_foreground", "muted.foreground"],
-    );
-    apply(&mut palette.border, &["border", "window.border"]);
-    apply(&mut palette.accent, &["accent", "primary.background"]);
-    apply(
-        &mut palette.accent_foreground,
-        &["accent_foreground", "primary.foreground"],
-    );
-    apply(
-        &mut palette.tab_bar,
-        &["tab_bar", "tab_bar.background", "sidebar.background"],
-    );
-    apply(
-        &mut palette.tab_active,
-        &[
-            "tab_active",
-            "tab.active.background",
-            "list.active.background",
-        ],
-    );
-    apply(
-        &mut palette.status_bar,
-        &["status_bar", "status_bar.background"],
-    );
-    apply(&mut palette.danger, &["danger", "danger.background"]);
-    apply(&mut palette.warning, &["warning", "warning.background"]);
-    apply(&mut palette.info, &["info", "info.background"]);
-
-    Ok(palette)
+    Theme::change(mode, None, cx);
+    (ThemePalette::from_theme(Theme::global(cx)), warning)
 }
 
-fn parse_hex_rgb(raw: &str) -> Option<u32> {
-    let hex = raw.trim().trim_start_matches('#');
-    if hex.len() == 6 {
-        u32::from_str_radix(hex, 16).ok()
-    } else if hex.len() == 8 {
-        u32::from_str_radix(&hex[..6], 16).ok()
-    } else {
-        None
+/// Parses a theme file: gpui-kit's theme format in TOML, exactly Feather's
+/// (every key optional, `name` required).
+pub fn parse_theme_toml(raw: &str) -> Result<gpui_kit::component::ThemeConfig, String> {
+    let theme: gpui_kit::component::ThemeConfig =
+        toml::from_str(raw).map_err(|err| format_toml_error("thème", err))?;
+    if theme.name.is_empty() {
+        return Err("il manque name = \"…\"".into());
     }
+    Ok(theme)
 }
 
 /// Loads `settings.toml`, optionally overlaying `presets/<preset>.toml` one level deep.
@@ -1064,11 +1072,42 @@ layout = "sidebar"
     }
 
     #[test]
-    fn bundled_verdant_theme_parses_with_expected_accent() {
-        let palette = parse_theme_toml(VERDANT_THEME_TOML).expect("parse verdant");
-        assert!(palette.is_dark);
-        assert_eq!(palette.accent, 0xa8dcc5);
-        assert_ne!(palette.background, ThemePalette::light().background);
+    fn bundled_verdant_theme_is_feathers_and_parses() {
+        assert_eq!(
+            VERDANT_THEME_TOML,
+            include_str!("../assets/themes/verdant.toml")
+        );
+        let theme = parse_theme_toml(VERDANT_THEME_TOML).expect("parse verdant");
+        assert_eq!(theme.name.as_ref(), "Verdant");
+        assert!(theme.mode.is_dark());
+        assert!(
+            parse_theme_toml("mode = \"dark\"").is_err(),
+            "a theme needs a name"
+        );
+    }
+
+    #[test]
+    fn themes_resolve_like_feathers() {
+        let dir = std::env::temp_dir().join(format!("fjor-themes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("themes")).unwrap();
+        // gpui-kit's own dark and light themes: no file, no warning.
+        assert!(matches!(super::resolve_theme("Dark", &dir), (None, None)));
+        assert!(matches!(super::resolve_theme("light", &dir), (None, None)));
+        let (verdant, warning) = super::resolve_theme("Verdant", &dir);
+        assert!(verdant.is_some() && warning.is_none());
+        // A user file wins, a broken one says why, an unknown name too.
+        fs::write(
+            dir.join("themes/mine.toml"),
+            "name = \"Mine\"\nmode = \"light\"\n",
+        )
+        .unwrap();
+        let (mine, _) = super::resolve_theme("mine", &dir);
+        assert!(!mine.expect("user theme").mode.is_dark());
+        fs::write(dir.join("themes/broken.toml"), "name = [").unwrap();
+        assert!(super::resolve_theme("broken", &dir).1.is_some());
+        assert!(super::resolve_theme("nope", &dir).1.is_some());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

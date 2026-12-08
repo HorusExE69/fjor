@@ -24,8 +24,6 @@ icon_assets!(
         Check,
         Plus,
         X,
-        Minus,
-        Square,
         Settings,
         PanelLeft,
         Columns2,
@@ -56,7 +54,7 @@ pub fn load_brand_icon_image() -> Option<Arc<RenderImage>> {
         .resize_exact(64, 64, FilterType::Triangle)
         .to_rgba8();
     let mut bgra = resized.into_raw();
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     let buffer = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(64, 64, bgra)?;

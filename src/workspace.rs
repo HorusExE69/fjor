@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 use fjor_protocol::{LoadPhase, PageId, PointerButton, RendererCommand, RendererEvent};
+use gpui_kit::component::TitleBar;
 use gpui_kit::{
-    Action, AnyElement, App, AppContext, Bounds, ClipboardItem, Context, ElementId, Entity,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, KeyUpEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render,
-    RenderImage, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Svg,
-    Window, actions, assets::IconName, canvas, div, img, px, rgb, rgba, svg,
+    Action, AnyElement, App, AppContext, Bounds, ClipboardItem, Context, Decorations, ElementId,
+    Entity, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, KeyDownEvent,
+    KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Render, RenderImage, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement,
+    Styled, Svg, Window, actions, assets::IconName, canvas, div, img, prelude::FluentBuilder as _,
+    px, rgb, rgba, svg,
 };
 use gpui_webview::WebView as NativeWebView;
 use image::{Frame, ImageBuffer, Rgba};
@@ -395,7 +397,7 @@ impl BrowserWorkspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let (palette, theme_warning) =
-            ThemePalette::load(&state.config.ui.theme, &state.dirs.config);
+            crate::config::apply_theme(&state.config.ui.theme, &state.dirs.config, cx);
         if let Some(warning) = theme_warning {
             state.set_error(warning);
         }
@@ -1188,7 +1190,7 @@ impl BrowserWorkspace {
         match load_config(&self.state.dirs, self.state.preset.as_deref()) {
             Ok(new_config) => {
                 let (new_palette, warning) =
-                    ThemePalette::load(&new_config.ui.theme, &self.state.dirs.config);
+                    crate::config::apply_theme(&new_config.ui.theme, &self.state.dirs.config, cx);
                 self.palette = new_palette;
                 self.state.sidebar_open = matches!(new_config.ui.layout, LayoutMode::Sidebar);
                 self.state.blocker = Blocker::load(
@@ -1582,7 +1584,8 @@ impl BrowserWorkspace {
 
     fn apply_theme_change(&mut self, theme_name: &str, cx: &mut Context<Self>) {
         self.state.config.ui.theme = theme_name.to_string();
-        let (palette, warning) = ThemePalette::load(theme_name, &self.state.dirs.config);
+        let (palette, warning) =
+            crate::config::apply_theme(theme_name, &self.state.dirs.config, cx);
         self.palette = palette;
         self.reload_extensions(cx);
         self.apply_theme_and_zoom_to_views(
@@ -1897,9 +1900,7 @@ impl BrowserWorkspace {
                         return;
                     }
                     "v" => {
-                        if let Some(text) =
-                            cx.read_from_clipboard().and_then(|item| item.text())
-                        {
+                        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                             self.state.overlay_insert_text(&text);
                             if self.state.overlay == OverlayMode::FindInPage {
                                 self.dispatch_find_in_page(true, cx);
@@ -2294,114 +2295,22 @@ impl BrowserWorkspace {
             ))
     }
 
-    /// Feather-suite in-window controls (minimize, zoom, close) operating directly on GPUI window.
-    fn render_window_controls(
-        &self,
-        id_prefix: &'static str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// Feather's title bar: gpui-kit's `TitleBar` (its window buttons and
+    /// drag area), with the page's name, small and muted, on the left.
+    fn render_title_bar(&self) -> AnyElement {
         let p = self.palette;
-        div()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        let title = self
+            .state
+            .active_tab()
+            .map(|tab| truncate_label(&tab.title, 80))
+            .unwrap_or_else(|| "Fjor".into());
+        TitleBar::new()
             .child(
                 div()
-                    .id(ElementId::Name(SharedString::from(format!(
-                        "{id_prefix}-win-min"
-                    ))))
-                    .w(px(24.0))
-                    .h(px(22.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.0))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(p.muted)))
-                    .on_click(cx.listener(|_, _, window, _| {
-                        window.minimize_window();
-                    }))
-                    .child(self.lucide_icon(IconName::Minus, 13.0, p.muted_foreground)),
+                    .text_xs()
+                    .text_color(rgb(p.muted_foreground))
+                    .child(title),
             )
-            .child(
-                div()
-                    .id(ElementId::Name(SharedString::from(format!(
-                        "{id_prefix}-win-max"
-                    ))))
-                    .w(px(24.0))
-                    .h(px(22.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.0))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(p.muted)))
-                    .on_click(cx.listener(|_, _, window, _| {
-                        window.zoom_window();
-                    }))
-                    .child(self.lucide_icon(IconName::Square, 12.0, p.muted_foreground)),
-            )
-            .child(
-                div()
-                    .id(ElementId::Name(SharedString::from(format!(
-                        "{id_prefix}-win-close"
-                    ))))
-                    .w(px(24.0))
-                    .h(px(22.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.0))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(p.danger)))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.retire_all_native_webviews(cx);
-                        window.remove_window();
-                    }))
-                    .child(self.lucide_icon(IconName::X, 13.0, p.muted_foreground)),
-            )
-            .into_any_element()
-    }
-
-    /// Slim Feather-style drag strip shown only when sidebar & top bar are hidden in borderless mode.
-    fn render_slim_window_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
-        div()
-            .h(px(28.0))
-            .w_full()
-            .px(px(8.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .bg(self.surface_bg(p.tab_bar, 0.05))
-            .border_b_1()
-            .border_color(rgb(p.border))
-            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                window.start_window_move();
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        self.icon_button("slim-sidebar-btn", IconName::PanelLeft, false)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.run_command("toggle_sidebar", cx)
-                                }),
-                            ),
-                    )
-                    .child(
-                        self.icon_button("slim-settings-btn", IconName::Settings, false)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.run_command("open_settings", cx)),
-                            ),
-                    ),
-            )
-            .child(self.render_window_controls("slim", cx))
             .into_any_element()
     }
 
@@ -2411,11 +2320,13 @@ impl BrowserWorkspace {
         let tab_mode = self.state.config.tabs.mode;
         let active_pane = self.state.active_pane;
 
+        // Feather's tab bar: 32 px on the tab bar's color, square tabs
+        // the bar's full height, a line after each.
         let mut bar = div()
-            .h(px(34.0))
+            .h(px(32.0))
             .w_full()
             .min_w_0()
-            .px(px(8.0))
+            .pr(px(4.0))
             .gap(px(4.0))
             .flex()
             .items_center()
@@ -2430,9 +2341,9 @@ impl BrowserWorkspace {
             let mut strip = div()
                 .flex_1()
                 .min_w_0()
+                .h_full()
                 .flex()
                 .items_center()
-                .gap(px(3.0))
                 .overflow_hidden();
 
             if let Some(pane) = self.state.panes.get(active_pane) {
@@ -2452,16 +2363,20 @@ impl BrowserWorkspace {
                         .id(ElementId::Name(SharedString::from(format!(
                             "top-tab-{active_pane}-{tab_idx}"
                         ))))
-                        .h(px(26.0))
+                        .h_full()
+                        .flex_none()
                         .flex()
                         .items_center()
                         .gap(px(6.0))
-                        .rounded(px(5.0))
                         .bg(rgb(tab_bg))
+                        .border_r_1()
+                        .border_color(rgb(p.border))
                         .text_color(rgb(tab_fg))
-                        .text_xs()
+                        .text_sm()
                         .cursor_pointer()
-                        .hover(move |style| style.bg(rgb(p.muted)))
+                        .when(!is_active, move |tab| {
+                            tab.hover(move |style| style.bg(rgb(p.list_hover)))
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.state.focus_tab(active_pane, tab_idx);
                             cx.notify();
@@ -2471,7 +2386,7 @@ impl BrowserWorkspace {
                         pill = pill.w(px(10.0)).px(px(0.0)).bg(rgb(p.muted));
                     } else {
                         pill = pill
-                            .px(px(8.0))
+                            .px_3()
                             .max_w(px(200.0))
                             .child(self.render_favicon(tab))
                             .child(
@@ -2504,6 +2419,7 @@ impl BrowserWorkspace {
 
             strip = strip.child(
                 self.icon_button("top-new-tab-btn", IconName::Plus, false)
+                    .ml(px(4.0))
                     .on_click(cx.listener(|this, _, _, cx| this.run_command("new_tab", cx))),
             );
             bar = bar.child(strip);
@@ -2528,7 +2444,7 @@ impl BrowserWorkspace {
         }
 
         // Right-aligned minimal VSCode/Zed/Feather icon-only controls + optional window buttons.
-        let mut right_controls = div()
+        let right_controls = div()
             .flex()
             .items_center()
             .gap(px(4.0))
@@ -2541,9 +2457,6 @@ impl BrowserWorkspace {
                 self.icon_button("top-settings-btn", IconName::Settings, false)
                     .on_click(cx.listener(|this, _, _, cx| this.run_command("open_settings", cx))),
             );
-        if self.state.config.ui.window_controls {
-            right_controls = right_controls.child(self.render_window_controls("top", cx));
-        }
         bar = bar.child(right_controls);
 
         bar.into_any_element()
@@ -2684,99 +2597,102 @@ impl BrowserWorkspace {
         let sidebar_right = self.state.config.ui.sidebar_side == SidebarSide::Right;
         let copied = self.is_copied_feedback_active();
 
-        let mut rail = div()
+        // Like a Feather side panel: the window's background, a line on
+        // its inner edge, and a 32 px header strip on the tab bar's color.
+        let mut panel = div()
             .w(px(width))
             .h_full()
+            .flex()
+            .flex_col()
+            .bg(self.surface_bg(p.background, 0.0))
+            .border_color(rgb(p.border));
+        panel = if sidebar_right {
+            panel.border_l_1()
+        } else {
+            panel.border_r_1()
+        };
+        let mut rail = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .p(px(8.0))
             .gap(px(8.0))
             .flex()
-            .flex_col()
-            .bg(self.surface_bg(p.tab_bar, 0.06))
-            .border_color(rgb(p.border));
-        rail = if sidebar_right {
-            rail.border_l_1()
-        } else {
-            rail.border_r_1()
-        };
+            .flex_col();
 
-        // Feather-suite in-window drag handle + brand emblem + window controls at top of sidebar.
-        if self.state.config.ui.window_controls {
-            rail = rail.child(
+        // Back, forward, reload; bookmark, split: in the header, on the right.
+        let nav = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
                 div()
-                    .w_full()
-                    .h(px(24.0))
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        window.start_window_move();
-                    })
+                    .gap(px(2.0))
                     .child(
-                        div()
-                            .px(px(4.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .text_xs()
-                            .text_color(rgb(p.muted_foreground))
-                            .child(self.brand_icon(15.0))
-                            .child("Fjor"),
+                        self.icon_button("side-back", IconName::ArrowLeft, false)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.run_command("go_back", cx)),
+                            ),
                     )
-                    .child(self.render_window_controls("side", cx)),
+                    .child(
+                        self.icon_button("side-fwd", IconName::ArrowRight, false)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.run_command("go_forward", cx)),
+                            ),
+                    )
+                    .child(
+                        self.icon_button("side-reload", IconName::RotateCw, false)
+                            .on_click(cx.listener(|this, _, _, cx| this.run_command("reload", cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .child(
+                        self.icon_button("side-bookmark", IconName::Star, is_bookmarked)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.run_command("toggle_bookmark", cx)
+                            })),
+                    )
+                    .child(
+                        self.icon_button("side-split", IconName::Columns2, false)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.run_command("split_right", cx)),
+                            ),
+                    ),
             );
-        }
-
-        // Top nav icon row (Zen Browser style: back/forward/reload on left, bookmark/split on right).
-        rail = rail.child(
+        // The header: the panel's one tab, "Onglets", like Feather's
+        // "Fichiers", then the buttons.
+        panel = panel.child(
             div()
+                .h(px(32.0))
                 .w_full()
+                .flex_none()
                 .flex()
                 .items_center()
                 .justify_between()
+                .pr(px(4.0))
+                .bg(self.surface_bg(p.tab_bar, 0.05))
+                .border_b_1()
+                .border_color(rgb(p.border))
                 .child(
                     div()
+                        .h_full()
+                        .px_3()
                         .flex()
                         .items_center()
-                        .gap(px(2.0))
-                        .child(
-                            self.icon_button("side-back", IconName::ArrowLeft, false)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.run_command("go_back", cx)),
-                                ),
-                        )
-                        .child(
-                            self.icon_button("side-fwd", IconName::ArrowRight, false)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.run_command("go_forward", cx)
-                                    }),
-                                ),
-                        )
-                        .child(
-                            self.icon_button("side-reload", IconName::RotateCw, false)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.run_command("reload", cx)),
-                                ),
-                        ),
+                        .text_sm()
+                        .text_color(rgb(p.foreground))
+                        .bg(self.surface_bg(p.tab_active, 0.0))
+                        .border_r_1()
+                        .border_color(rgb(p.border))
+                        .child(tr(lang, "tabs_label")),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .child(
-                            self.icon_button("side-bookmark", IconName::Star, is_bookmarked)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.run_command("toggle_bookmark", cx)
-                                })),
-                        )
-                        .child(
-                            self.icon_button("side-split", IconName::Columns2, false)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.run_command("split_right", cx)
-                                })),
-                        ),
-                ),
+                .child(nav),
         );
 
         // Compact Zen-style URL bar pill inside the sidebar with embedded Copy Link button.
@@ -2866,14 +2782,13 @@ impl BrowserWorkspace {
                             "side-tab-{pane_idx}-{tab_idx}"
                         ))))
                         .w_full()
-                        .h(px(28.0))
-                        .px(px(7.0))
-                        .gap(px(7.0))
+                        .h(px(24.0))
+                        .px(px(8.0))
+                        .gap(px(6.0))
                         .flex()
                         .items_center()
                         .justify_between()
-                        .rounded(px(6.0))
-                        .bg(rgb(if is_active { p.tab_active } else { p.tab_bar }))
+                        .rounded(px(3.0))
                         .text_xs()
                         .text_color(rgb(if is_active {
                             p.foreground
@@ -2881,7 +2796,38 @@ impl BrowserWorkspace {
                             p.muted_foreground
                         }))
                         .cursor_pointer()
-                        .hover(move |style| style.bg(rgb(p.muted)).text_color(rgb(p.foreground)))
+                        .hover(move |style| {
+                            style.bg(rgb(p.list_hover)).text_color(rgb(p.foreground))
+                        })
+                        // The active tab like Feather's open file in its
+                        // explorer: a clear background outlined in the
+                        // theme's main color, a bar on its left; drawn under
+                        // the row's content, so nothing moves.
+                        .relative()
+                        .when(is_active, move |row| {
+                            row.child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left_0()
+                                    .right_0()
+                                    .rounded(px(3.0))
+                                    .bg(rgb(p.list_active))
+                                    .border_1()
+                                    .border_color(rgba((p.accent << 8) | 0xd9))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .left_0()
+                                            .top_0()
+                                            .bottom_0()
+                                            .w(px(3.0))
+                                            .rounded_l(px(3.0))
+                                            .bg(rgb(p.accent)),
+                                    ),
+                            )
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.state.focus_tab(pane_idx, tab_idx);
                             cx.notify();
@@ -2941,20 +2887,8 @@ impl BrowserWorkspace {
 
         rail = rail.child(tab_list);
 
-        // Clean icon-only footer (settings gear + optional VPN pill + collapse bar icon) with
-        // transient status/hover line housed inside the sidebar so hovers never resize the WebView.
-        let transient_status = self
-            .state
-            .status_message
-            .clone()
-            .or_else(|| self.state.active_tab().and_then(|t| t.status_text.clone()))
-            .or_else(|| {
-                self.state
-                    .preset
-                    .as_deref()
-                    .map(|name| format!("preset {name}"))
-            });
-
+        // Icon-only footer (settings, VPN pill, collapse); hovers and
+        // messages go to the status bar, which never changes height.
         let mut footer = div()
             .w_full()
             .pt(px(6.0))
@@ -2963,21 +2897,6 @@ impl BrowserWorkspace {
             .flex()
             .flex_col()
             .gap(px(4.0));
-
-        if let Some(text) = transient_status {
-            footer = footer.child(
-                div()
-                    .w_full()
-                    .overflow_hidden()
-                    .text_xs()
-                    .text_color(rgb(if self.state.status_is_error {
-                        p.danger
-                    } else {
-                        p.muted_foreground
-                    }))
-                    .child(truncate_label(&text, 28)),
-            );
-        }
 
         let mut footer_row = div()
             .w_full()
@@ -3016,7 +2935,7 @@ impl BrowserWorkspace {
         footer = footer.child(footer_row);
         rail = rail.child(footer);
 
-        rail.into_any_element()
+        panel.child(rail).into_any_element()
     }
 
     fn render_pane_viewport(
@@ -3465,7 +3384,9 @@ impl BrowserWorkspace {
         let (placeholder, leading_icon) = match self.state.overlay {
             OverlayMode::UrlPalette => (tr(lang, "palette_url_placeholder"), IconName::Search),
             OverlayMode::QuickSwitch => (tr(lang, "palette_quick_placeholder"), IconName::Search),
-            OverlayMode::CommandPalette => (tr(lang, "palette_cmd_placeholder"), IconName::Terminal),
+            OverlayMode::CommandPalette => {
+                (tr(lang, "palette_cmd_placeholder"), IconName::Terminal)
+            }
             _ => ("", IconName::Search),
         };
         let items = self.state.palette_items();
@@ -5406,9 +5327,10 @@ impl BrowserWorkspace {
         list.into_any_element()
     }
 
-    /// Minimal bottom bar shown ONLY when there is a hovered URL, error, loading state, or preset.
-    /// Never duplicates settings-configurable values (layout, adblock, zoom, engine).
-    fn render_status_bar(&self) -> Option<AnyElement> {
+    /// Feather's status bar, always there (so it never resizes the page):
+    /// the hovered link, an error, the page loading, the preset. Never
+    /// duplicates settings-configurable values (layout, adblock, zoom, engine).
+    fn render_status_bar(&self) -> AnyElement {
         let p = self.palette;
         let lang = self.state.config.ui.language;
         let active = self.state.active_tab();
@@ -5428,39 +5350,35 @@ impl BrowserWorkspace {
             .as_deref()
             .map(|name| format!("preset {name}"));
 
-        if left_text.is_none() && right_text.is_none() {
-            return None;
-        }
-
-        Some(
-            div()
-                .h(px(20.0))
-                .w_full()
-                .px(px(10.0))
-                .flex()
-                .items_center()
-                .justify_between()
-                .bg(rgb(p.status_bar))
-                .border_t_1()
-                .border_color(rgb(p.border))
-                .text_xs()
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .text_color(rgb(if self.state.status_is_error {
-                            p.danger
-                        } else {
-                            p.muted_foreground
-                        }))
-                        .child(truncate_label(left_text.as_deref().unwrap_or(""), 100)),
-                )
-                .child(
-                    div()
-                        .text_color(rgb(p.muted_foreground))
-                        .child(right_text.unwrap_or_default()),
-                )
-                .into_any_element(),
-        )
+        // Feather's status bar: 22 px, small muted text, a line above.
+        div()
+            .h(px(22.0))
+            .w_full()
+            .px_3()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .bg(rgb(p.status_bar))
+            .border_t_1()
+            .border_color(rgb(p.border))
+            .text_xs()
+            .child(
+                div()
+                    .overflow_hidden()
+                    .text_color(rgb(if self.state.status_is_error {
+                        p.danger
+                    } else {
+                        p.muted_foreground
+                    }))
+                    .child(truncate_label(left_text.as_deref().unwrap_or(""), 100)),
+            )
+            .child(
+                div()
+                    .text_color(rgb(p.muted_foreground))
+                    .child(right_text.unwrap_or_default()),
+            )
+            .into_any_element()
     }
 }
 
@@ -5485,11 +5403,11 @@ impl Render for BrowserWorkspace {
         let is_zen_sidebar_layout = self.state.config.ui.layout == LayoutMode::Sidebar;
         let show_sidebar = !self.state.zen_mode && self.state.sidebar_open;
         let show_top_bar = !self.state.zen_mode && !is_zen_sidebar_layout && self.state.bar_visible;
-        let show_slim_window_bar = !self.state.zen_mode
-            && !show_top_bar
-            && !show_sidebar
+        // Feather's title bar (gpui-kit's): the page's name, small and
+        // muted, and the window buttons; only when Fjor draws its own frame.
+        let show_title_bar = !self.state.zen_mode
             && self.state.config.ui.window_controls
-            && !self.state.config.ui.system_titlebar;
+            && matches!(window.window_decorations(), Decorations::Client { .. });
         let show_address_bar = !self.state.zen_mode
             && self.state.bar_visible
             && self.state.config.shows_address_bar()
@@ -5597,10 +5515,11 @@ impl Render for BrowserWorkspace {
             .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.run_command("zoom_reset", cx)))
             .on_action(cx.listener(|this, _: &QuitApp, _, cx| this.run_command("quit", cx)));
 
+        if show_title_bar {
+            root = root.child(self.render_title_bar());
+        }
         if show_top_bar {
             root = root.child(self.render_top_bar(cx));
-        } else if show_slim_window_bar {
-            root = root.child(self.render_slim_window_bar(cx));
         }
         if show_address_bar {
             root = root.child(self.render_address_bar(cx));
@@ -5611,13 +5530,8 @@ impl Render for BrowserWorkspace {
 
         root = root.child(body);
 
-        // Only render a bottom error banner outside the sidebar so link hovers never resize the WebView.
-        if !self.state.zen_mode
-            && !show_sidebar
-            && self.state.status_is_error
-            && let Some(status_bar) = self.render_status_bar()
-        {
-            root = root.child(status_bar);
+        if !self.state.zen_mode {
+            root = root.child(self.render_status_bar());
         }
 
         if let Some(overlay) = self.render_overlay(cx) {
