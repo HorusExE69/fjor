@@ -1,0 +1,47 @@
+[package]
+name = "fjor"
+version = "0.1.0"
+edition = "2024"
+description = "Ultra-light, fast, modular web browser in the Feather suite (Fjor)"
+license = "MIT"
+
+[dependencies]
+# Core GPUI windowing, dock, theme system, and settings page shared with Feather.
+gpui-kit = { version = "=0.11.0", default-features = true }
+# First-party GPUI system WebView integration (WebKitGTK / WKWebView / WebView2).
+gpui-webview = { version = "=0.11.0", features = ["inspector"] }
+# Already in gpui-webview's graph; used directly for WebViewBuilder navigation, title, load, and IPC hooks.
+wry = { version = "=0.53.3", package = "lb-wry" }
+# Shared IPC types between the Fjør UI process and the optional Servo renderer child process.
+fjor-protocol = { path = "protocol" }
+# Serializes session trees, history/bookmark indices, and single-instance IPC lines.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Parses TOML configuration/themes/presets and edits files while preserving comments.
+toml = "0.8"
+toml_edit = "0.22"
+# Resolves standard platform config, state, and data directories.
+dirs = "6"
+# Parses, normalizes, and extracts hosts from URLs for navigation, bangs, and ad-blocking.
+url = "2"
+# Already in gpui-kit's dependency graph; decodes web favicons (PNG/ICO/JPEG/WebP) and BGRA frames.
+image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
+# Sandboxed Lua 5.4 runtime for hot-reloaded extensions matching Feather, vendored so 42 machines need no extra system library.
+mlua = { version = "0.10", features = ["lua54", "vendored", "serialize"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already in gpui-webview/lb-wry's dependency graph (0.18.2); used to disable GNOME
+# canberra event sounds and unrealize wry's foreign GtkWindow before X11Data::drop.
+gtk = "0.18"
+
+[dev-dependencies]
+# Enables headless GPUI window/UI testing via #[gpui_kit::test].
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }
+
+[profile.dev]
+# Keep debug artifacts compact on remote build hosts with limited disk space.
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
