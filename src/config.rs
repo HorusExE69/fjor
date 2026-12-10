@@ -666,6 +666,10 @@ pub struct ThemePalette {
     pub list_active: u32,
     /// A list row under the mouse.
     pub list_hover: u32,
+    /// Floating panels: the palette, menus.
+    pub popover: u32,
+    /// The highlighted row of the palette and of menus.
+    pub selection: u32,
     pub danger: u32,
     pub warning: u32,
     pub info: u32,
@@ -688,6 +692,8 @@ impl ThemePalette {
             status_bar: 0x131519,
             list_active: 0x262a33,
             list_hover: 0x21242b,
+            popover: 0x1f2228,
+            selection: 0x2c313a,
             danger: 0xe06c75,
             warning: 0xe5c07b,
             info: 0x61afef,
@@ -712,6 +718,8 @@ impl ThemePalette {
             status_bar: 0xedf0f5,
             list_active: 0xffffff,
             list_hover: 0xeaeef3,
+            popover: 0xffffff,
+            selection: 0xe2e8f0,
             danger: 0xc93b47,
             warning: 0xb07219,
             info: 0x2b6cb0,
@@ -742,6 +750,8 @@ impl ThemePalette {
             status_bar: hex(theme.background),
             list_active: hex(theme.list_active),
             list_hover: hex(theme.list_hover),
+            popover: hex(theme.popover),
+            selection: hex(theme.accent),
             danger: hex(theme.danger),
             warning: hex(theme.warning),
             info: hex(theme.info),

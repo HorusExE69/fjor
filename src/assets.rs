@@ -30,6 +30,7 @@ icon_assets!(
         Shield,
         Globe,
         Search,
+        Terminal,
         Puzzle,
         Keyboard,
         Network,
@@ -59,6 +60,15 @@ pub fn load_brand_icon_image() -> Option<Arc<RenderImage>> {
     }
     let buffer = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(64, 64, bgra)?;
     Some(Arc::new(RenderImage::new(vec![Frame::new(buffer)])))
+}
+
+/// Fjor's icon for the window (64×64 RGBA), which the desktop shows in the
+/// dock and the window switcher.
+pub fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    let icon = image::load_from_memory(FJOR_ICON_PNG).ok()?;
+    Some(Arc::new(
+        icon.resize_exact(64, 64, FilterType::Triangle).to_rgba8(),
+    ))
 }
 
 /// Composite asset source serving Fjor's app icon, selected Lucide SVGs, and GPUI defaults.
@@ -93,7 +103,13 @@ impl AssetSource for FjorAssets {
 
 #[cfg(test)]
 mod tests {
-    use super::load_brand_icon_image;
+    use super::{load_brand_icon_image, window_icon};
+
+    #[test]
+    fn window_icon_is_64_pixels_square() {
+        let icon = window_icon().expect("decode window icon");
+        assert_eq!(icon.dimensions(), (64, 64));
+    }
 
     #[test]
     fn embedded_brand_icon_png_decodes_to_render_image() {

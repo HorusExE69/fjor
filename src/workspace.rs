@@ -3391,16 +3391,19 @@ impl BrowserWorkspace {
         };
         let items = self.state.palette_items();
 
+        // Feather's palette (gpui-kit's): 620 px, the popover's color, a
+        // subtle border and a shadow.
         let mut modal = div()
             .w_full()
-            .max_w(px(560.0))
+            .max_w(px(620.0))
             .max_h(px(420.0))
             .flex()
             .flex_col()
             .rounded(px(8.0))
-            .bg(self.surface_bg(p.background, 0.14))
+            .bg(rgb(p.popover))
             .border_1()
-            .border_color(rgb(p.accent))
+            .border_color(rgb(p.border))
+            .shadow_lg()
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
 
@@ -3447,7 +3450,7 @@ impl BrowserWorkspace {
 
         let mut input_row = div()
             .w_full()
-            .h(px(44.0))
+            .h(px(40.0))
             .px(px(12.0))
             .gap(px(8.0))
             .border_b_1()
@@ -3455,7 +3458,7 @@ impl BrowserWorkspace {
             .flex()
             .items_center()
             .overflow_hidden()
-            .child(self.lucide_icon(leading_icon, 15.0, p.accent))
+            .child(self.lucide_icon(leading_icon, 15.0, p.muted_foreground))
             .child(input_area);
 
         if !self.state.overlay_input.is_empty() {
@@ -3494,11 +3497,12 @@ impl BrowserWorkspace {
                 ))))
                 .w_full()
                 .px(px(10.0))
-                .py(px(6.0))
+                .py(px(5.0))
                 .flex()
                 .items_center()
                 .justify_between()
-                .rounded(px(5.0))
+                .rounded(px(4.0))
+                .text_sm()
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.execute_palette_action(action.clone(), cx);
@@ -3515,12 +3519,11 @@ impl BrowserWorkspace {
                                 .rounded(px(3.0))
                                 .bg(rgb(p.muted))
                                 .text_xs()
-                                .text_color(rgb(p.accent))
+                                .text_color(rgb(p.muted_foreground))
                                 .child(item.badge),
                         )
                         .child(
                             div()
-                                .text_xs()
                                 .text_color(rgb(p.foreground))
                                 .child(truncate_label(&item.title, 42)),
                         ),
@@ -3534,9 +3537,9 @@ impl BrowserWorkspace {
                 ));
 
             row = if selected {
-                row.bg(rgb(p.tab_active))
+                row.bg(rgb(p.selection))
             } else {
-                row.hover(move |style| style.bg(rgb(p.muted)))
+                row.hover(move |style| style.bg(rgb(p.list_hover)))
             };
             list = list.child(row);
         }
@@ -3546,9 +3549,9 @@ impl BrowserWorkspace {
             .id("palette-backdrop")
             .absolute()
             .inset_0()
-            .pt(px(48.0))
+            // Near the top, nothing dimmed behind, as in Feather.
+            .pt(px(56.0))
             .px(px(16.0))
-            .bg(rgba(0x0d0b1066))
             .flex()
             .items_start()
             .justify_center()
@@ -3664,20 +3667,22 @@ impl BrowserWorkspace {
 
         let tab_btn = |id: &'static str, icon: IconName, label: &'static str, tab: SettingsTab| {
             let selected = active_tab == tab;
+            // The selected page like the selected row of Feather's lists.
             let fg = if selected {
-                p.accent_foreground
-            } else {
                 p.foreground
+            } else {
+                p.muted_foreground
             };
             div()
                 .id(id)
                 .px(px(10.0))
                 .py(px(5.0))
-                .rounded(px(5.0))
+                .rounded(px(4.0))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .bg(rgb(if selected { p.accent } else { p.muted }))
+                .when(selected, |tab| tab.bg(rgb(p.selection)))
+                .when(!selected, |tab| tab.hover(move |s| s.bg(rgb(p.list_hover))))
                 .text_xs()
                 .text_color(rgb(fg))
                 .cursor_pointer()
@@ -3701,9 +3706,10 @@ impl BrowserWorkspace {
             .flex()
             .flex_col()
             .rounded(px(8.0))
-            .bg(self.surface_bg(p.background, 0.12))
+            .bg(rgb(p.popover))
             .border_1()
             .border_color(rgb(p.border))
+            .shadow_lg()
             .text_color(rgb(p.foreground))
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -3714,25 +3720,35 @@ impl BrowserWorkspace {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap(px(12.0))
                     .child(
+                        // Shrinks before the close button: a long path ends
+                        // in "…" instead of running under it.
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .flex()
                             .items_center()
                             .gap(px(10.0))
                             .child(self.brand_icon(20.0))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .flex()
                                     .flex_col()
                                     .gap(px(1.0))
                                     .child(
                                         div()
                                             .text_base()
-                                            .text_color(rgb(p.accent))
+                                            .text_color(rgb(p.foreground))
                                             .child(tr(lang, "settings_title")),
                                     )
                                     .child(
                                         div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
                                             .text_xs()
                                             .text_color(rgb(p.muted_foreground))
                                             .child(format!("{}", active_file.display())),
@@ -3742,6 +3758,7 @@ impl BrowserWorkspace {
                     .child(
                         div()
                             .id("settings-close")
+                            .flex_none()
                             .px(px(7.0))
                             .py(px(5.0))
                             .rounded(px(4.0))

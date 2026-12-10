@@ -161,6 +161,9 @@ fn main() {
             app_owns_titlebar_drag: use_client_titlebar,
             is_resizable: true,
             app_id: Some("fjor".into()),
+            // The window's own icon, as Feather does: the dock and the
+            // window switcher show the feather even without fjor.desktop.
+            icon: crate::assets::window_icon(),
             window_min_size: Some(size(px(360.0), px(280.0))),
             window_background,
             window_decorations: if use_client_titlebar {
